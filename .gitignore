@@ -1,10 +1,11 @@
-risnode_modules/
+node_modules/
 dist/
 build/
 .DS_Store
 .env
 .env.*
 !.env.example
+!**/.env.example
 coverage/
 *.log
 

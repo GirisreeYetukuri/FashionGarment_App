@@ -21,4 +21,4 @@ docs/     Additional project notes
 
 ## Current Status
 
-Project structure initialized. Next step is Docker + PostgreSQL + Prisma setup.
+Project structure initialized. Database setup now includes Dockerized PostgreSQL and an initial Prisma schema.

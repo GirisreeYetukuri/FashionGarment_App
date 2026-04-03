@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ImageSource {
+  FIELD
+  DATASET
+  MANUAL
+}
+
+enum ClassificationStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model Image {
+  id                   String                 @id @default(cuid())
+  imagePath            String
+  imageUrl             String?
+  originalFilename     String
+  title                String?
+  designerName         String?
+  source               ImageSource            @default(FIELD)
+  capturedAt           DateTime?
+  seasonHint           String?
+  continent            String?
+  country              String?
+  city                 String?
+  notes                String?
+  classificationStatus ClassificationStatus   @default(PENDING)
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  aiClassification     AiClassification?
+  annotations          Annotation[]
+  tags                 ImageTag[]
+
+  @@index([designerName])
+  @@index([country, city])
+  @@index([capturedAt])
+  @@index([classificationStatus])
+}
+
+model AiClassification {
+  id               String   @id @default(cuid())
+  imageId          String   @unique
+  description      String
+  garmentType      String?
+  style            String?
+  material         String?
+  colorPalette     String[]
+  pattern          String?
+  season           String?
+  occasion         String?
+  consumerProfile  String?
+  trendNotes       String[]
+  locationContext  String?
+  confidence       Float?
+  rawModelOutput   Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  image            Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@index([garmentType])
+  @@index([style])
+  @@index([material])
+  @@index([season])
+  @@index([occasion])
+}
+
+model Annotation {
+  id        String   @id @default(cuid())
+  imageId   String
+  note      String
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  image     Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@index([imageId])
+  @@index([createdBy])
+}
+
+model Tag {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  images    ImageTag[]
+}
+
+model ImageTag {
+  imageId    String
+  tagId      String
+  createdAt  DateTime @default(now())
+  image      Image    @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([imageId, tagId])
+  @@index([tagId])
+}
