@@ -1,0 +1,20 @@
+risnode_modules/
+dist/
+build/
+.DS_Store
+.env
+.env.*
+!.env.example
+coverage/
+*.log
+
+# Uploads and generated assets
+uploads/
+
+# Prisma / database artifacts
+server/prisma/dev.db
+server/prisma/dev.db-journal
+
+# Test outputs
+playwright-report/
+test-results/

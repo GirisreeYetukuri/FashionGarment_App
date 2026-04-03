@@ -1,0 +1,11 @@
+{
+  "name": "server",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "echo \"Server app scaffold pending\"",
+    "build": "echo \"Server build scaffold pending\"",
+    "lint": "echo \"Server lint scaffold pending\"",
+    "test": "echo \"Server test scaffold pending\""
+  }
+}
