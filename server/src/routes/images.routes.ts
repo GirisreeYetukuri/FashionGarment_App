@@ -1,19 +1,81 @@
-import { Prisma } from "@prisma/client";
+import { ClassificationStatus, ImageSource, Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 
+import { asyncHandler } from "../lib/async-handler.js";
+import { HttpError } from "../lib/http-error.js";
+import { imageDetailsInclude, serializeImage } from "../lib/image-response.js";
 import { prisma } from "../lib/prisma.js";
+import { toPublicImagePath, upload } from "../lib/upload.js";
+import { validateWithSchema } from "../lib/validators.js";
+
+const optionalStringField = () =>
+  z.preprocess((value) => {
+    if (typeof value !== "string") {
+      return value;
+    }
+
+    const trimmed = value.trim();
+    return trimmed === "" ? undefined : trimmed;
+  }, z.string().trim().min(1).optional());
+
+const optionalDateField = () =>
+  z.preprocess((value) => {
+    if (value === "") {
+      return undefined;
+    }
+
+    return value;
+  }, z.coerce.date().optional());
 
 const listImagesQuerySchema = z.object({
-  designerName: z.string().optional(),
-  country: z.string().optional(),
-  city: z.string().optional(),
-  classificationStatus: z.enum(["PENDING", "COMPLETED", "FAILED"]).optional(),
-  garmentType: z.string().optional(),
-  style: z.string().optional(),
-  season: z.string().optional(),
-  occasion: z.string().optional(),
-  search: z.string().optional(),
+  designerName: optionalStringField(),
+  country: optionalStringField(),
+  city: optionalStringField(),
+  continent: optionalStringField(),
+  classificationStatus: z.nativeEnum(ClassificationStatus).optional(),
+  garmentType: optionalStringField(),
+  style: optionalStringField(),
+  material: optionalStringField(),
+  pattern: optionalStringField(),
+  season: optionalStringField(),
+  occasion: optionalStringField(),
+  consumerProfile: optionalStringField(),
+  source: z.nativeEnum(ImageSource).optional(),
+  year: z.coerce.number().int().optional(),
+  month: z.coerce.number().int().min(1).max(12).optional(),
+  tag: optionalStringField(),
+  search: optionalStringField(),
+}).refine((value) => !(value.month && !value.year), {
+  message: "year is required when month is provided",
+  path: ["month"],
+});
+
+const createImageBodySchema = z.object({
+  title: optionalStringField().pipe(z.string().max(120).optional()),
+  designerName: optionalStringField().pipe(z.string().max(120).optional()),
+  source: z.nativeEnum(ImageSource).default(ImageSource.FIELD),
+  capturedAt: optionalDateField(),
+  seasonHint: optionalStringField().pipe(z.string().max(50).optional()),
+  continent: optionalStringField().pipe(z.string().max(80).optional()),
+  country: optionalStringField().pipe(z.string().max(80).optional()),
+  city: optionalStringField().pipe(z.string().max(80).optional()),
+  notes: optionalStringField(),
+  tags: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((value) => {
+      if (!value) {
+        return [];
+      }
+
+      const raw = Array.isArray(value) ? value : value.split(",");
+      return raw.map((tag) => tag.trim()).filter(Boolean);
+    }),
+});
+
+const updateImageBodySchema = createImageBodySchema.partial().extend({
+  classificationStatus: z.nativeEnum(ClassificationStatus).optional(),
 });
 
 const createAnnotationBodySchema = z.object({
@@ -21,151 +83,419 @@ const createAnnotationBodySchema = z.object({
   createdBy: z.string().trim().min(1).optional(),
 });
 
-export const imagesRouter = Router();
+const upsertClassificationBodySchema = z.object({
+  description: z.string().trim().min(1),
+  garmentType: z.string().trim().min(1).optional().nullable(),
+  style: z.string().trim().min(1).optional().nullable(),
+  material: z.string().trim().min(1).optional().nullable(),
+  colorPalette: z.array(z.string().trim().min(1)).default([]),
+  pattern: z.string().trim().min(1).optional().nullable(),
+  season: z.string().trim().min(1).optional().nullable(),
+  occasion: z.string().trim().min(1).optional().nullable(),
+  consumerProfile: z.string().trim().min(1).optional().nullable(),
+  trendNotes: z.array(z.string().trim().min(1)).default([]),
+  locationContext: z.string().trim().min(1).optional().nullable(),
+  confidence: z.number().min(0).max(1).optional().nullable(),
+  rawModelOutput: z.unknown().optional(),
+  status: z.nativeEnum(ClassificationStatus).default(ClassificationStatus.COMPLETED),
+});
 
-imagesRouter.get("/", async (req, res, next) => {
-  try {
-    const query = listImagesQuerySchema.parse(req.query);
+const attachTagsBodySchema = z.object({
+  tags: z.array(z.string().trim().min(1)).min(1),
+});
 
-    const where: Prisma.ImageWhereInput = {
-      designerName: query.designerName,
-      country: query.country,
-      city: query.city,
-      classificationStatus: query.classificationStatus,
-      aiClassification: {
-        is: {
-          garmentType: query.garmentType,
-          style: query.style,
-          season: query.season,
-          occasion: query.occasion,
+function normalizeOptionalValue<T>(value: T | null | undefined) {
+  return value ?? undefined;
+}
+
+function getRouteId(value: string | string[] | undefined) {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (Array.isArray(value) && value.length > 0) {
+    return value[0];
+  }
+
+  throw new HttpError(400, "Route parameter is required");
+}
+
+function buildCapturedAtRange(year?: number, month?: number) {
+  if (!year) {
+    return undefined;
+  }
+
+  if (!month) {
+    return {
+      gte: new Date(Date.UTC(year, 0, 1)),
+      lt: new Date(Date.UTC(year + 1, 0, 1)),
+    };
+  }
+
+  return {
+    gte: new Date(Date.UTC(year, month - 1, 1)),
+    lt: new Date(Date.UTC(year, month, 1)),
+  };
+}
+
+function buildImageWhere(query: z.infer<typeof listImagesQuerySchema>): Prisma.ImageWhereInput {
+  const where: Prisma.ImageWhereInput = {
+    designerName: query.designerName,
+    country: query.country,
+    city: query.city,
+    continent: query.continent,
+    classificationStatus: query.classificationStatus,
+    source: query.source,
+    capturedAt: buildCapturedAtRange(query.year, query.month),
+  };
+
+  const classificationFilters = {
+    garmentType: query.garmentType,
+    style: query.style,
+    material: query.material,
+    pattern: query.pattern,
+    season: query.season,
+    occasion: query.occasion,
+    consumerProfile: query.consumerProfile,
+  };
+
+  const hasClassificationFilter = Object.values(classificationFilters).some(Boolean);
+  if (hasClassificationFilter) {
+    where.aiClassification = {
+      is: classificationFilters,
+    };
+  }
+
+  if (query.tag) {
+    where.tags = {
+      some: {
+        tag: {
+          name: query.tag,
         },
       },
     };
+  }
 
-    if (
-      !query.garmentType &&
-      !query.style &&
-      !query.season &&
-      !query.occasion
-    ) {
-      delete where.aiClassification;
-    }
-
-    if (query.search) {
-      where.OR = [
-        {
-          title: {
-            contains: query.search,
-            mode: "insensitive",
-          },
+  if (query.search) {
+    where.OR = [
+      {
+        title: {
+          contains: query.search,
+          mode: "insensitive",
         },
-        {
-          notes: {
-            contains: query.search,
-            mode: "insensitive",
-          },
+      },
+      {
+        notes: {
+          contains: query.search,
+          mode: "insensitive",
         },
-        {
-          aiClassification: {
-            is: {
-              description: {
-                contains: query.search,
-                mode: "insensitive",
-              },
+      },
+      {
+        originalFilename: {
+          contains: query.search,
+          mode: "insensitive",
+        },
+      },
+      {
+        aiClassification: {
+          is: {
+            description: {
+              contains: query.search,
+              mode: "insensitive",
             },
-          },
-        },
-        {
-          annotations: {
-            some: {
-              note: {
-                contains: query.search,
-                mode: "insensitive",
-              },
-            },
-          },
-        },
-      ];
-    }
-
-    const images = await prisma.image.findMany({
-      where,
-      include: {
-        aiClassification: true,
-        annotations: {
-          orderBy: {
-            createdAt: "desc",
-          },
-        },
-        tags: {
-          include: {
-            tag: true,
           },
         },
       },
+      {
+        annotations: {
+          some: {
+            note: {
+              contains: query.search,
+              mode: "insensitive",
+            },
+          },
+        },
+      },
+      {
+        tags: {
+          some: {
+            tag: {
+              name: {
+                contains: query.search,
+                mode: "insensitive",
+              },
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  return where;
+}
+
+async function ensureImageExists(imageId: string) {
+  const image = await prisma.image.findUnique({
+    where: { id: imageId },
+    select: { id: true },
+  });
+
+  if (!image) {
+    throw new HttpError(404, "Image not found");
+  }
+}
+
+async function connectTags(imageId: string, tags: string[]) {
+  if (!tags.length) {
+    return;
+  }
+
+  const uniqueTags = [...new Set(tags)];
+
+  await prisma.$transaction(async (tx) => {
+    for (const name of uniqueTags) {
+      const tag = await tx.tag.upsert({
+        where: { name },
+        update: {},
+        create: { name },
+      });
+
+      await tx.imageTag.upsert({
+        where: {
+          imageId_tagId: {
+            imageId,
+            tagId: tag.id,
+          },
+        },
+        update: {},
+        create: {
+          imageId,
+          tagId: tag.id,
+        },
+      });
+    }
+  });
+}
+
+export const imagesRouter = Router();
+
+imagesRouter.get(
+  "/",
+  asyncHandler(async (req, res) => {
+    const query = validateWithSchema(listImagesQuerySchema, req.query);
+
+    const images = await prisma.image.findMany({
+      where: buildImageWhere(query),
+      include: imageDetailsInclude,
       orderBy: {
         createdAt: "desc",
       },
     });
 
-    res.json({ data: images });
-  } catch (error) {
-    next(error);
-  }
-});
+    res.json({ data: images.map(serializeImage) });
+  }),
+);
 
-imagesRouter.get("/:id", async (req, res, next) => {
-  try {
+imagesRouter.post(
+  "/",
+  upload.single("image"),
+  asyncHandler(async (req, res) => {
+    if (!req.file) {
+      throw new HttpError(400, "Image file is required");
+    }
+
+    const body = validateWithSchema(createImageBodySchema, req.body);
+
+    const image = await prisma.image.create({
+      data: {
+        imagePath: req.file.path,
+        imageUrl: toPublicImagePath(req.file.filename),
+        originalFilename: req.file.originalname,
+        title: body.title,
+        designerName: body.designerName,
+        source: body.source,
+        capturedAt: body.capturedAt,
+        seasonHint: body.seasonHint,
+        continent: body.continent,
+        country: body.country,
+        city: body.city,
+        notes: body.notes,
+      },
+      include: imageDetailsInclude,
+    });
+
+    await connectTags(image.id, body.tags);
+
+    const hydratedImage = await prisma.image.findUniqueOrThrow({
+      where: { id: image.id },
+      include: imageDetailsInclude,
+    });
+
+    res.status(201).json({ data: serializeImage(hydratedImage) });
+  }),
+);
+
+imagesRouter.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
     const image = await prisma.image.findUnique({
-      where: { id: req.params.id },
-      include: {
-        aiClassification: true,
-        annotations: {
-          orderBy: {
-            createdAt: "desc",
-          },
-        },
-        tags: {
-          include: {
-            tag: true,
-          },
-        },
+      where: { id: imageId },
+      include: imageDetailsInclude,
+    });
+
+    if (!image) {
+      throw new HttpError(404, "Image not found");
+    }
+
+    res.json({ data: serializeImage(image) });
+  }),
+);
+
+imagesRouter.patch(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
+    const body = validateWithSchema(updateImageBodySchema, req.body);
+
+    await ensureImageExists(imageId);
+
+    await prisma.image.update({
+      where: { id: imageId },
+      data: {
+        title: body.title,
+        designerName: body.designerName,
+        source: body.source,
+        capturedAt: body.capturedAt,
+        seasonHint: body.seasonHint,
+        continent: body.continent,
+        country: body.country,
+        city: body.city,
+        notes: body.notes,
+        classificationStatus: body.classificationStatus,
+      },
+      include: imageDetailsInclude,
+    });
+
+    if (body.tags !== undefined) {
+      await prisma.imageTag.deleteMany({
+        where: { imageId },
+      });
+      await connectTags(imageId, body.tags);
+    }
+
+    const hydratedImage = await prisma.image.findUniqueOrThrow({
+      where: { id: imageId },
+      include: imageDetailsInclude,
+    });
+
+    res.json({ data: serializeImage(hydratedImage) });
+  }),
+);
+
+imagesRouter.post(
+  "/:id/classification",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
+    const body = validateWithSchema(upsertClassificationBodySchema, req.body);
+
+    await ensureImageExists(imageId);
+
+    const classification = await prisma.aiClassification.upsert({
+      where: { imageId },
+      update: {
+        description: body.description,
+        garmentType: normalizeOptionalValue(body.garmentType),
+        style: normalizeOptionalValue(body.style),
+        material: normalizeOptionalValue(body.material),
+        colorPalette: body.colorPalette,
+        pattern: normalizeOptionalValue(body.pattern),
+        season: normalizeOptionalValue(body.season),
+        occasion: normalizeOptionalValue(body.occasion),
+        consumerProfile: normalizeOptionalValue(body.consumerProfile),
+        trendNotes: body.trendNotes,
+        locationContext: normalizeOptionalValue(body.locationContext),
+        confidence: normalizeOptionalValue(body.confidence),
+        rawModelOutput: body.rawModelOutput as Prisma.InputJsonValue | undefined,
+      },
+      create: {
+        imageId,
+        description: body.description,
+        garmentType: normalizeOptionalValue(body.garmentType),
+        style: normalizeOptionalValue(body.style),
+        material: normalizeOptionalValue(body.material),
+        colorPalette: body.colorPalette,
+        pattern: normalizeOptionalValue(body.pattern),
+        season: normalizeOptionalValue(body.season),
+        occasion: normalizeOptionalValue(body.occasion),
+        consumerProfile: normalizeOptionalValue(body.consumerProfile),
+        trendNotes: body.trendNotes,
+        locationContext: normalizeOptionalValue(body.locationContext),
+        confidence: normalizeOptionalValue(body.confidence),
+        rawModelOutput: body.rawModelOutput as Prisma.InputJsonValue | undefined,
       },
     });
 
-    if (!image) {
-      return res.status(404).json({ message: "Image not found" });
-    }
-
-    return res.json({ data: image });
-  } catch (error) {
-    return next(error);
-  }
-});
-
-imagesRouter.post("/:id/annotations", async (req, res, next) => {
-  try {
-    const body = createAnnotationBodySchema.parse(req.body);
-
-    const image = await prisma.image.findUnique({
-      where: { id: req.params.id },
-      select: { id: true },
+    await prisma.image.update({
+      where: { id: imageId },
+      data: {
+        classificationStatus: body.status,
+      },
     });
 
-    if (!image) {
-      return res.status(404).json({ message: "Image not found" });
-    }
+    res.status(201).json({ data: classification });
+  }),
+);
+
+imagesRouter.get(
+  "/:id/annotations",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
+    await ensureImageExists(imageId);
+
+    const annotations = await prisma.annotation.findMany({
+      where: { imageId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    res.json({ data: annotations });
+  }),
+);
+
+imagesRouter.post(
+  "/:id/annotations",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
+    const body = validateWithSchema(createAnnotationBodySchema, req.body);
+
+    await ensureImageExists(imageId);
 
     const annotation = await prisma.annotation.create({
       data: {
-        imageId: req.params.id,
+        imageId,
         note: body.note,
         createdBy: body.createdBy,
       },
     });
 
-    return res.status(201).json({ data: annotation });
-  } catch (error) {
-    return next(error);
-  }
-});
+    res.status(201).json({ data: annotation });
+  }),
+);
+
+imagesRouter.post(
+  "/:id/tags",
+  asyncHandler(async (req, res) => {
+    const imageId = getRouteId(req.params.id);
+    const body = validateWithSchema(attachTagsBodySchema, req.body);
+
+    await ensureImageExists(imageId);
+    await connectTags(imageId, body.tags);
+
+    const image = await prisma.image.findUniqueOrThrow({
+      where: { id: imageId },
+      include: imageDetailsInclude,
+    });
+
+    res.status(201).json({ data: serializeImage(image) });
+  }),
+);

@@ -1,11 +1,13 @@
 import { Router } from "express";
 
+import { asyncHandler } from "../lib/async-handler.js";
 import { prisma } from "../lib/prisma.js";
 
 export const healthRouter = Router();
 
-healthRouter.get("/", async (_req, res, next) => {
-  try {
+healthRouter.get(
+  "/",
+  asyncHandler(async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`;
 
     res.json({
@@ -13,7 +15,5 @@ healthRouter.get("/", async (_req, res, next) => {
       database: "connected",
       timestamp: new Date().toISOString(),
     });
-  } catch (error) {
-    next(error);
-  }
-});
+  }),
+);
