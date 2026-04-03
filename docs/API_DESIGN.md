@@ -147,3 +147,5 @@ This document maps the case-study requirements to backend endpoints.
 - Uploaded images are served from `/uploads`
 - AI integration can call `POST /api/images/:id/classification` after model inference
 - Search currently covers title, notes, filename, AI description, annotations, and tags
+- Backend automated tests use `Jest` + `Supertest`
+- Current end-to-end backend coverage exercises upload, classification, annotation, filter generation, and search

@@ -5,15 +5,25 @@ import { ZodError } from "zod";
 
 import { HttpError } from "../lib/http-error.js";
 
+function logUnexpectedError(error: unknown, req: Request) {
+  console.error("Unhandled API error", {
+    method: req.method,
+    path: req.originalUrl,
+    error,
+  });
+}
+
 export function errorHandler(
   error: unknown,
   req: Request,
   res: Response,
   _next: NextFunction,
 ) {
-  console.error(error);
-
   if (error instanceof HttpError) {
+    if (error.statusCode >= 500) {
+      logUnexpectedError(error, req);
+    }
+
     res.status(error.statusCode).json({
       message: error.message,
       details: error.details,
@@ -42,6 +52,7 @@ export function errorHandler(
   }
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    logUnexpectedError(error, req);
     res.status(400).json({
       message: "Database request failed",
       details: {
@@ -53,12 +64,14 @@ export function errorHandler(
   }
 
   if (error instanceof Prisma.PrismaClientValidationError) {
+    logUnexpectedError(error, req);
     res.status(400).json({
       message: "Invalid database payload",
     });
     return;
   }
 
+  logUnexpectedError(error, req);
   res.status(500).json({
     message: "Internal server error",
     details: {
