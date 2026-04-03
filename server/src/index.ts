@@ -1,12 +1,17 @@
-import express from "express";
+import { env } from "./config/env.js";
+import { prisma } from "./lib/prisma.js";
+import { app } from "./app.js";
 
-const app = express();
-const port = Number(process.env.PORT ?? 4000);
-
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
+const server = app.listen(env.PORT, () => {
+  console.log(`Server listening on http://localhost:${env.PORT}`);
 });
 
-app.listen(port, () => {
-  console.log(`Server listening on http://localhost:${port}`);
-});
+const shutdown = async () => {
+  await prisma.$disconnect();
+  server.close(() => {
+    process.exit(0);
+  });
+};
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
