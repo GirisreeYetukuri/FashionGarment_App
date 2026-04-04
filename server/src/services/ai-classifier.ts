@@ -40,6 +40,13 @@ export type ClassifierHealth = {
   hasToken: boolean;
 };
 
+export type ClassifierProbeResult = ClassifierHealth & {
+  reachable: boolean;
+  checkedAt: string;
+  statusCode?: number;
+  message: string;
+};
+
 const classificationSchema = z.object({
   description: z.string().trim().min(1),
   garmentType: z.string().trim().min(1).nullable().optional(),
@@ -245,6 +252,84 @@ function buildStructuredOutputRequest() {
       strict: true,
       schema: classificationJsonSchema,
     },
+  };
+}
+
+async function probeHuggingFace(): Promise<ClassifierProbeResult> {
+  const health = getClassifierHealth();
+
+  if (!env.HF_TOKEN) {
+    return {
+      ...health,
+      reachable: false,
+      checkedAt: new Date().toISOString(),
+      message: "HF_TOKEN is not configured",
+    };
+  }
+
+  const response = await fetch(`${env.HF_BASE_URL}/models/${encodeURIComponent(env.HF_MULTIMODAL_MODEL)}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${env.HF_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    return {
+      ...health,
+      reachable: false,
+      checkedAt: new Date().toISOString(),
+      statusCode: response.status,
+      message: body || "Hugging Face model probe failed",
+    };
+  }
+
+  return {
+    ...health,
+    reachable: true,
+    checkedAt: new Date().toISOString(),
+    statusCode: response.status,
+    message: "Hugging Face model is reachable",
+  };
+}
+
+async function probeOpenAi(): Promise<ClassifierProbeResult> {
+  const health = getClassifierHealth();
+
+  if (!env.OPENAI_API_KEY) {
+    return {
+      ...health,
+      reachable: false,
+      checkedAt: new Date().toISOString(),
+      message: "OPENAI_API_KEY is not configured",
+    };
+  }
+
+  const response = await fetch(`${env.OPENAI_BASE_URL}/models`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    return {
+      ...health,
+      reachable: false,
+      checkedAt: new Date().toISOString(),
+      statusCode: response.status,
+      message: body || "OpenAI model probe failed",
+    };
+  }
+
+  return {
+    ...health,
+    reachable: true,
+    checkedAt: new Date().toISOString(),
+    statusCode: response.status,
+    message: "OpenAI API is reachable",
   };
 }
 
@@ -466,5 +551,24 @@ export function getClassifierHealth(): ClassifierHealth {
     activeProvider: "mock",
     configuredModel: "mock-classifier",
     hasToken: false,
+  };
+}
+
+export async function probeClassifier(): Promise<ClassifierProbeResult> {
+  const health = getClassifierHealth();
+
+  if (health.activeProvider === "huggingface") {
+    return probeHuggingFace();
+  }
+
+  if (health.activeProvider === "openai") {
+    return probeOpenAi();
+  }
+
+  return {
+    ...health,
+    reachable: true,
+    checkedAt: new Date().toISOString(),
+    message: "Mock classifier is active; no external provider probe needed",
   };
 }
