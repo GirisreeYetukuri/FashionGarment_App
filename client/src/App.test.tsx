@@ -68,7 +68,8 @@ const filtersPayload = {
 
 describe("App", () => {
   beforeEach(() => {
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const fetchMock: typeof fetch = jest.fn(
+      async (input: string | URL | Request, _init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
 
       if (url.includes("/api/filters")) {
@@ -96,7 +97,10 @@ describe("App", () => {
         status: 404,
         json: async () => ({ message: "Not found" }),
       } as Response;
-    }) as jest.Mock;
+      },
+    ) as typeof fetch;
+
+    global.fetch = fetchMock;
   });
 
   afterEach(() => {

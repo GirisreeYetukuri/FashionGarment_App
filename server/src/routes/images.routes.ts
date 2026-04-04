@@ -8,7 +8,7 @@ import { imageDetailsInclude, serializeImage } from "../lib/image-response.js";
 import { prisma } from "../lib/prisma.js";
 import { toPublicImagePath, upload } from "../lib/upload.js";
 import { validateWithSchema } from "../lib/validators.js";
-import { classifyImageWithMockModel } from "../services/mock-classifier.js";
+import { classifyImage } from "../services/ai-classifier.js";
 
 const optionalStringField = () =>
   z.preprocess((value) => {
@@ -373,15 +373,20 @@ imagesRouter.post(
     });
 
     await connectTags(image.id, body.tags);
-    const mockClassification = await classifyImageWithMockModel({
+    const classification = await classifyImage({
+      imagePath: req.file.path,
       originalFilename: req.file.originalname,
+      mimeType: req.file.mimetype,
       designerName: body.designerName,
+      continent: body.continent,
       country: body.country,
       city: body.city,
+      seasonHint: body.seasonHint,
+      notes: body.notes,
     });
 
     await saveClassificationForImage(image.id, {
-      ...mockClassification,
+      ...classification,
       status: ClassificationStatus.COMPLETED,
     });
 

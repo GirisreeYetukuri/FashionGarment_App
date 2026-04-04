@@ -11,6 +11,12 @@ describe("health routes", () => {
       expect.objectContaining({
         status: "ok",
         database: "connected",
+        classifier: expect.objectContaining({
+          mode: expect.any(String),
+          activeProvider: expect.any(String),
+          configuredModel: expect.any(String),
+          hasToken: expect.any(Boolean),
+        }),
       }),
     );
     expect(typeof response.body.timestamp).toBe("string");
