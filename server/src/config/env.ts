@@ -8,7 +8,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   CLIENT_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  UPLOAD_DIR: z.string().default(path.resolve(process.cwd(), "uploads")),
+  UPLOAD_DIR: z
+    .string()
+    .default("uploads")
+    .transform((value) => path.resolve(process.cwd(), value)),
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(10),
 });
 

@@ -8,6 +8,7 @@ import { imageDetailsInclude, serializeImage } from "../lib/image-response.js";
 import { prisma } from "../lib/prisma.js";
 import { toPublicImagePath, upload } from "../lib/upload.js";
 import { validateWithSchema } from "../lib/validators.js";
+import { classifyImageWithMockModel } from "../services/mock-classifier.js";
 
 const optionalStringField = () =>
   z.preprocess((value) => {
@@ -245,6 +246,53 @@ async function ensureImageExists(imageId: string) {
   }
 }
 
+async function saveClassificationForImage(
+  imageId: string,
+  classification: z.infer<typeof upsertClassificationBodySchema>,
+) {
+  await prisma.aiClassification.upsert({
+    where: { imageId },
+    update: {
+      description: classification.description,
+      garmentType: normalizeOptionalValue(classification.garmentType),
+      style: normalizeOptionalValue(classification.style),
+      material: normalizeOptionalValue(classification.material),
+      colorPalette: classification.colorPalette,
+      pattern: normalizeOptionalValue(classification.pattern),
+      season: normalizeOptionalValue(classification.season),
+      occasion: normalizeOptionalValue(classification.occasion),
+      consumerProfile: normalizeOptionalValue(classification.consumerProfile),
+      trendNotes: classification.trendNotes,
+      locationContext: normalizeOptionalValue(classification.locationContext),
+      confidence: normalizeOptionalValue(classification.confidence),
+      rawModelOutput: classification.rawModelOutput as Prisma.InputJsonValue | undefined,
+    },
+    create: {
+      imageId,
+      description: classification.description,
+      garmentType: normalizeOptionalValue(classification.garmentType),
+      style: normalizeOptionalValue(classification.style),
+      material: normalizeOptionalValue(classification.material),
+      colorPalette: classification.colorPalette,
+      pattern: normalizeOptionalValue(classification.pattern),
+      season: normalizeOptionalValue(classification.season),
+      occasion: normalizeOptionalValue(classification.occasion),
+      consumerProfile: normalizeOptionalValue(classification.consumerProfile),
+      trendNotes: classification.trendNotes,
+      locationContext: normalizeOptionalValue(classification.locationContext),
+      confidence: normalizeOptionalValue(classification.confidence),
+      rawModelOutput: classification.rawModelOutput as Prisma.InputJsonValue | undefined,
+    },
+  });
+
+  await prisma.image.update({
+    where: { id: imageId },
+    data: {
+      classificationStatus: classification.status,
+    },
+  });
+}
+
 async function connectTags(imageId: string, tags: string[]) {
   if (!tags.length) {
     return;
@@ -325,6 +373,17 @@ imagesRouter.post(
     });
 
     await connectTags(image.id, body.tags);
+    const mockClassification = await classifyImageWithMockModel({
+      originalFilename: req.file.originalname,
+      designerName: body.designerName,
+      country: body.country,
+      city: body.city,
+    });
+
+    await saveClassificationForImage(image.id, {
+      ...mockClassification,
+      status: ClassificationStatus.COMPLETED,
+    });
 
     const hydratedImage = await prisma.image.findUniqueOrThrow({
       where: { id: image.id },
@@ -401,46 +460,10 @@ imagesRouter.post(
 
     await ensureImageExists(imageId);
 
-    const classification = await prisma.aiClassification.upsert({
-      where: { imageId },
-      update: {
-        description: body.description,
-        garmentType: normalizeOptionalValue(body.garmentType),
-        style: normalizeOptionalValue(body.style),
-        material: normalizeOptionalValue(body.material),
-        colorPalette: body.colorPalette,
-        pattern: normalizeOptionalValue(body.pattern),
-        season: normalizeOptionalValue(body.season),
-        occasion: normalizeOptionalValue(body.occasion),
-        consumerProfile: normalizeOptionalValue(body.consumerProfile),
-        trendNotes: body.trendNotes,
-        locationContext: normalizeOptionalValue(body.locationContext),
-        confidence: normalizeOptionalValue(body.confidence),
-        rawModelOutput: body.rawModelOutput as Prisma.InputJsonValue | undefined,
-      },
-      create: {
-        imageId,
-        description: body.description,
-        garmentType: normalizeOptionalValue(body.garmentType),
-        style: normalizeOptionalValue(body.style),
-        material: normalizeOptionalValue(body.material),
-        colorPalette: body.colorPalette,
-        pattern: normalizeOptionalValue(body.pattern),
-        season: normalizeOptionalValue(body.season),
-        occasion: normalizeOptionalValue(body.occasion),
-        consumerProfile: normalizeOptionalValue(body.consumerProfile),
-        trendNotes: body.trendNotes,
-        locationContext: normalizeOptionalValue(body.locationContext),
-        confidence: normalizeOptionalValue(body.confidence),
-        rawModelOutput: body.rawModelOutput as Prisma.InputJsonValue | undefined,
-      },
-    });
+    await saveClassificationForImage(imageId, body);
 
-    await prisma.image.update({
-      where: { id: imageId },
-      data: {
-        classificationStatus: body.status,
-      },
+    const classification = await prisma.aiClassification.findUniqueOrThrow({
+      where: { imageId },
     });
 
     res.status(201).json({ data: classification });

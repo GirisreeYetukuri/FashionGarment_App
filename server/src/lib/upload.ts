@@ -12,6 +12,7 @@ fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
 
 const storage = multer.diskStorage({
   destination: (_req: Request, _file, cb) => {
+    fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
     cb(null, env.UPLOAD_DIR);
   },
   filename: (_req: Request, file, cb) => {
