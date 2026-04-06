@@ -1,4 +1,4 @@
-import type { FiltersResponse, ImageRecord } from "../types";
+import type { Annotation, FiltersResponse, ImageRecord } from "../types";
 
 const API_BASE_URL = "http://localhost:4000";
 
@@ -38,5 +38,21 @@ export async function uploadImage(formData: FormData) {
   });
 
   const payload = await parseJson<ApiEnvelope<ImageRecord>>(response);
+  return payload.data;
+}
+
+export async function createAnnotation(
+  imageId: string,
+  input: { note: string; createdBy?: string },
+) {
+  const response = await fetch(`${API_BASE_URL}/api/images/${imageId}/annotations`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
+
+  const payload = await parseJson<ApiEnvelope<Annotation>>(response);
   return payload.data;
 }
