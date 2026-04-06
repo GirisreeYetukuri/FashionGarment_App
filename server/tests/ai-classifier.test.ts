@@ -53,4 +53,30 @@ describe("parseClassificationPayload", () => {
       }),
     );
   });
+
+  it("coerces structured fields from garmentDetails when the model adds extra keys", () => {
+    const result = parseClassificationPayload({
+      description: "Layered market look with a yellow dress and striped shirt.",
+      garmentDetails: [
+        {
+          type: "midi dress",
+          color: "yellow, cream",
+          pattern: "striped",
+          styleNotes: "layered over a long sleeve top",
+        },
+      ],
+      confidence: 0.88,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        garmentType: "Dress",
+        style: "Layered",
+        colorPalette: ["yellow", "cream"],
+        pattern: "striped",
+        occasion: "Casual",
+        confidence: 0.88,
+      }),
+    );
+  });
 });

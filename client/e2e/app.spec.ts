@@ -35,7 +35,16 @@ const imagesPayload = {
         locationContext: "Outdoor market",
         confidence: 0.92,
       },
-      annotations: [],
+      annotations: [
+        {
+          id: "ann-1",
+          imageId: "img-1",
+          note: "Focus on neckline embroidery.",
+          createdBy: "Designer A",
+          createdAt: "2026-04-03T00:00:00.000Z",
+          updatedAt: "2026-04-03T00:00:00.000Z",
+        },
+      ],
       tags: [{ id: "tag-1", name: "embroidery" }],
     },
   ],
@@ -75,6 +84,24 @@ test.beforeEach(async ({ page }) => {
   });
 
   await page.route("http://localhost:4000/api/images**", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            id: "ann-2",
+            imageId: "img-1",
+            note: "Try layered styling.",
+            createdBy: "Designer B",
+            createdAt: "2026-04-03T00:00:00.000Z",
+            updatedAt: "2026-04-03T00:00:00.000Z",
+          },
+        }),
+      });
+      return;
+    }
+
     const url = new URL(route.request().url());
     const search = url.searchParams.get("search");
 
@@ -104,10 +131,21 @@ test("supports upload, gallery, and search tabs", async ({ page }) => {
   await page.getByRole("button", { name: /Gallery/i }).click();
   await expect(page.getByText("Image gallery")).toBeVisible();
   await expect(page.getByText("Bohemian embroidered dress")).toBeVisible();
+  await page.locator("summary", { hasText: "AI Metadata" }).click();
+  await expect(page.getByText("Color Palette")).toBeVisible();
+  await expect(page.locator("dd", { hasText: "Red" })).toBeVisible();
+  await page.locator("summary", { hasText: "Designer Annotations" }).click();
+  await expect(page.getByText("Focus on neckline embroidery.")).toBeVisible();
+  await page.getByPlaceholder("Designer name (optional)").fill("Designer B");
+  await page
+    .getByPlaceholder("Add your observation, styling cue, or design note.")
+    .fill("Try layered styling.");
+  await page.getByRole("button", { name: "Add Designer Note" }).click();
 
   await page.getByRole("button", { name: /Search & Filter/i }).click();
-  await expect(page.getByText("Search and filter")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Search and filter" })).toBeVisible();
   await page.getByLabel("Country").selectOption("India");
+  await page.getByLabel("Color palette").selectOption("Red");
   await expect(page.getByText("Bohemian embroidered dress")).toBeVisible();
 
   await page.getByLabel("Keyword").fill("not-found");

@@ -155,6 +155,26 @@ describe("image API e2e", () => {
       }),
     );
 
+    const paletteFilterResponse = await request(app)
+      .get("/api/images")
+      .query({
+        colorPalette: "Red",
+        trendNote: "Handcrafted",
+      });
+
+    expect(paletteFilterResponse.status).toBe(200);
+    expect(paletteFilterResponse.body.data).toHaveLength(1);
+
+    const timeFilterResponse = await request(app)
+      .get("/api/images")
+      .query({
+        year: 2026,
+        month: 4,
+      });
+
+    expect(timeFilterResponse.status).toBe(200);
+    expect(timeFilterResponse.body.data).toHaveLength(1);
+
     const searchResponse = await request(app)
       .get("/api/images")
       .query({
