@@ -2,9 +2,22 @@ export type TabKey = "upload" | "gallery" | "search";
 
 export type SearchState = {
   search: string;
+  designerName: string;
+  continent: string;
+  city: string;
   garmentType: string;
   country: string;
   style: string;
+  material: string;
+  pattern: string;
+  season: string;
+  occasion: string;
+  consumerProfile: string;
+  colorPalette: string;
+  trendNote: string;
+  year: string;
+  month: string;
+  tag: string;
 };
 
 export const tabs: Array<{ key: TabKey; label: string; description: string }> = [
@@ -15,7 +28,20 @@ export const tabs: Array<{ key: TabKey; label: string; description: string }> = 
 
 export const initialSearchState: SearchState = {
   search: "",
+  designerName: "",
+  continent: "",
+  city: "",
   garmentType: "",
   country: "",
   style: "",
+  material: "",
+  pattern: "",
+  season: "",
+  occasion: "",
+  consumerProfile: "",
+  colorPalette: "",
+  trendNote: "",
+  year: "",
+  month: "",
+  tag: "",
 };

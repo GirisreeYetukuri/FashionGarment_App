@@ -34,8 +34,8 @@ export type ImageClassificationResult = {
 };
 
 export type ClassifierHealth = {
-  mode: "auto" | "huggingface" | "openai" | "mock";
-  activeProvider: "huggingface" | "openai" | "mock";
+  mode: "auto" | "huggingface" | "mock";
+  activeProvider: "huggingface" | "mock";
   configuredModel: string;
   hasToken: boolean;
 };
@@ -189,6 +189,152 @@ function normalizeClassification(
   };
 }
 
+function uniqueStrings(values: Array<string | null | undefined>) {
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
+}
+
+function inferGarmentTypeFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  const normalized = text.toLowerCase();
+
+  if (normalized.includes("dress")) return "Dress";
+  if (normalized.includes("shirt")) return "Shirt";
+  if (normalized.includes("top")) return "Top";
+  if (normalized.includes("jacket")) return "Jacket";
+  if (normalized.includes("pant") || normalized.includes("trouser")) return "Trousers";
+  if (normalized.includes("skirt")) return "Skirt";
+  if (normalized.includes("heel") || normalized.includes("shoe")) return "Shoes";
+
+  return null;
+}
+
+function inferStyleFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  const normalized = text.toLowerCase();
+
+  if (normalized.includes("layered")) return "Layered";
+  if (normalized.includes("street")) return "Streetwear";
+  if (normalized.includes("bohemian")) return "Bohemian";
+  if (normalized.includes("tailored")) return "Tailored";
+  if (normalized.includes("casual")) return "Casual";
+
+  return "Contemporary";
+}
+
+function inferOccasionFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  const normalized = text.toLowerCase();
+
+  if (normalized.includes("evening")) return "Evening";
+  if (normalized.includes("formal")) return "Formal";
+  if (normalized.includes("sport")) return "Sport";
+
+  return "Casual";
+}
+
+function inferSeasonFromContext(text?: string | null, seasonHint?: string | null) {
+  if (seasonHint) {
+    return seasonHint;
+  }
+
+  if (!text) {
+    return null;
+  }
+
+  const normalized = text.toLowerCase();
+
+  if (normalized.includes("coat") || normalized.includes("layered")) return "Fall";
+  if (normalized.includes("knit")) return "Winter";
+  if (normalized.includes("sleeveless") || normalized.includes("dress")) return "Spring/Summer";
+
+  return null;
+}
+
+function coerceParsedClassification(
+  payload: Record<string, unknown>,
+  context?: Pick<ImageClassificationInput, "seasonHint" | "city" | "country" | "continent">,
+): ParsedClassification {
+  const garmentDetails = Array.isArray(payload.garmentDetails)
+    ? payload.garmentDetails.filter(
+        (item): item is Record<string, unknown> => Boolean(item) && typeof item === "object",
+      )
+    : [];
+
+  const garmentTypes = uniqueStrings(
+    garmentDetails.map((item) =>
+      typeof item.type === "string" ? inferGarmentTypeFromText(item.type) ?? item.type : null,
+    ),
+  );
+  const colors = uniqueStrings(
+    garmentDetails.flatMap((item) => {
+      const value = item.color;
+      if (typeof value !== "string") {
+        return [];
+      }
+
+      return value
+        .split(/[,&/]| and /i)
+        .map((part) => part.trim())
+        .filter(Boolean);
+    }),
+  );
+  const patterns = uniqueStrings(
+    garmentDetails.map((item) => (typeof item.pattern === "string" ? item.pattern : null)),
+  );
+  const styleNotes = uniqueStrings(
+    garmentDetails.map((item) => (typeof item.styleNotes === "string" ? item.styleNotes : null)),
+  );
+
+  const description =
+    typeof payload.description === "string"
+      ? payload.description
+      : "Fashion inspiration image with visible garment details.";
+
+  return classificationSchema.parse({
+    description,
+    garmentType:
+      typeof payload.garmentType === "string"
+        ? payload.garmentType
+        : garmentTypes[0] ?? inferGarmentTypeFromText(description),
+    style:
+      typeof payload.style === "string"
+        ? payload.style
+        : inferStyleFromText(`${description} ${styleNotes.join(" ")}`),
+    material: typeof payload.material === "string" ? payload.material : null,
+    colorPalette: Array.isArray(payload.colorPalette) ? payload.colorPalette : colors,
+    pattern:
+      typeof payload.pattern === "string" ? payload.pattern : patterns[0] ?? null,
+    season:
+      typeof payload.season === "string"
+        ? payload.season
+        : inferSeasonFromContext(description, context?.seasonHint),
+    occasion:
+      typeof payload.occasion === "string"
+        ? payload.occasion
+        : inferOccasionFromText(description),
+    consumerProfile:
+      typeof payload.consumerProfile === "string" ? payload.consumerProfile : null,
+    trendNotes:
+      Array.isArray(payload.trendNotes) && payload.trendNotes.every((item) => typeof item === "string")
+        ? payload.trendNotes
+        : styleNotes,
+    locationContext:
+      typeof payload.locationContext === "string"
+        ? payload.locationContext
+        : uniqueStrings([context?.city, context?.country, context?.continent]).join(", ") || null,
+    confidence: typeof payload.confidence === "number" ? payload.confidence : 0.7,
+  });
+}
+
 function extractJsonBlock(content: string) {
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
@@ -200,9 +346,16 @@ function extractJsonBlock(content: string) {
   return content.slice(start, end + 1);
 }
 
-export function parseClassificationPayload(payload: unknown): ParsedClassification {
+export function parseClassificationPayload(
+  payload: unknown,
+  context?: Pick<ImageClassificationInput, "seasonHint" | "city" | "country" | "continent">,
+): ParsedClassification {
   if (typeof payload === "string") {
-    return classificationSchema.parse(JSON.parse(extractJsonBlock(payload)));
+    return coerceParsedClassification(JSON.parse(extractJsonBlock(payload)), context);
+  }
+
+  if (payload && typeof payload === "object") {
+    return coerceParsedClassification(payload as Record<string, unknown>, context);
   }
 
   return classificationSchema.parse(payload);
@@ -211,6 +364,11 @@ export function parseClassificationPayload(payload: unknown): ParsedClassificati
 function buildPrompt(input: ImageClassificationInput) {
   return [
     "You are classifying a fashion inspiration image for a garment library.",
+    "Return only the schema fields requested by the response format.",
+    "Do not include originalFilename, designerName, city, country, seasonHint, notes, garmentDetails, or any extra keys.",
+    "Populate all structured fashion metadata fields with your best visible inference whenever reasonably possible.",
+    "Use concise normalized labels like Dress, Shirt, Top, Jacket, Trousers, Skirt, Casual, Streetwear, Layered, Cotton, Floral.",
+    "For colorPalette include 1-5 visible colors. For trendNotes include short phrases.",
     "Keep description to 1-3 sentences focused on visible garment details and styling cues.",
     "Use null when a value cannot be inferred from the image and provided context.",
     "Confidence must reflect overall confidence in the structured metadata.",
@@ -267,130 +425,47 @@ async function probeHuggingFace(): Promise<ClassifierProbeResult> {
     };
   }
 
-  const response = await fetch(`${env.HF_BASE_URL}/models/${encodeURIComponent(env.HF_MULTIMODAL_MODEL)}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${env.HF_TOKEN}`,
-    },
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    return {
-      ...health,
-      reachable: false,
-      checkedAt: new Date().toISOString(),
-      statusCode: response.status,
-      message: body || "Hugging Face model probe failed",
-    };
-  }
-
-  return {
-    ...health,
-    reachable: true,
-    checkedAt: new Date().toISOString(),
-    statusCode: response.status,
-    message: "Hugging Face model is reachable",
-  };
-}
-
-async function probeOpenAi(): Promise<ClassifierProbeResult> {
-  const health = getClassifierHealth();
-
-  if (!env.OPENAI_API_KEY) {
-    return {
-      ...health,
-      reachable: false,
-      checkedAt: new Date().toISOString(),
-      message: "OPENAI_API_KEY is not configured",
-    };
-  }
-
-  const response = await fetch(`${env.OPENAI_BASE_URL}/models`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-    },
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    return {
-      ...health,
-      reachable: false,
-      checkedAt: new Date().toISOString(),
-      statusCode: response.status,
-      message: body || "OpenAI model probe failed",
-    };
-  }
-
-  return {
-    ...health,
-    reachable: true,
-    checkedAt: new Date().toISOString(),
-    statusCode: response.status,
-    message: "OpenAI API is reachable",
-  };
-}
-
-async function classifyWithOpenAi(input: ImageClassificationInput): Promise<ImageClassificationResult> {
-  if (!env.OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY is required when AI_CLASSIFIER_MODE=openai");
-  }
-
-  const imageBuffer = await fs.readFile(input.imagePath);
-  const base64 = imageBuffer.toString("base64");
-  const mimeType = getMimeType(input.mimeType);
-
-  const response = await fetch(`${env.OPENAI_BASE_URL}/responses`, {
+  const response = await fetch(`${env.HF_BASE_URL}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      Authorization: `Bearer ${env.HF_TOKEN}`,
     },
     body: JSON.stringify({
-      model: env.OPENAI_MULTIMODAL_MODEL,
-      input: [
+      model: env.HF_MULTIMODAL_MODEL,
+      messages: [
         {
           role: "system",
-          content: [
-            {
-              type: "input_text",
-              text: "Analyze the garment image and return structured fashion metadata that matches the provided schema exactly.",
-            },
-          ],
+          content: "Reply with exactly the word ok.",
         },
         {
           role: "user",
-          content: [
-            {
-              type: "input_text",
-              text: buildPrompt(input),
-            },
-            {
-              type: "input_image",
-              image_url: `data:${mimeType};base64,${base64}`,
-            },
-          ],
+          content: "ok",
         },
       ],
-      text: {
-        format: buildStructuredOutputRequest(),
-      },
+      max_tokens: 5,
+      temperature: 0,
     }),
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OpenAI classification failed with status ${response.status}: ${errorText}`);
+    const body = await response.text();
+    return {
+      ...health,
+      reachable: false,
+      checkedAt: new Date().toISOString(),
+      statusCode: response.status,
+      message: body || "Hugging Face chat completion probe failed",
+    };
   }
 
-  const rawResponse = (await response.json()) as {
-    output_text?: string;
-  } & Record<string, unknown>;
-
-  const parsed = parseClassificationPayload(rawResponse.output_text ?? rawResponse);
-  return normalizeClassification(parsed, rawResponse as Prisma.InputJsonValue);
+  return {
+    ...health,
+    reachable: true,
+    checkedAt: new Date().toISOString(),
+    statusCode: response.status,
+    message: "Hugging Face chat completion is reachable",
+  };
 }
 
 async function classifyWithHuggingFace(
@@ -447,7 +522,7 @@ async function classifyWithHuggingFace(
   }
 
   const rawResponse = (await response.json()) as ChatCompletionResponse;
-  const parsed = parseClassificationPayload(extractChatMessageContent(rawResponse));
+  const parsed = parseClassificationPayload(extractChatMessageContent(rawResponse), input);
   return normalizeClassification(parsed, rawResponse as Prisma.InputJsonValue);
 }
 
@@ -458,10 +533,6 @@ export async function classifyImage(input: ImageClassificationInput): Promise<Im
 
   if (env.AI_CLASSIFIER_MODE === "huggingface") {
     return classifyWithHuggingFace(input);
-  }
-
-  if (env.AI_CLASSIFIER_MODE === "openai") {
-    return classifyWithOpenAi(input);
   }
 
   if (env.HF_TOKEN) {
@@ -481,22 +552,6 @@ export async function classifyImage(input: ImageClassificationInput): Promise<Im
     }
   }
 
-  if (env.OPENAI_API_KEY) {
-    try {
-      return await classifyWithOpenAi(input);
-    } catch (error) {
-      return {
-        ...buildMockClassification(input),
-        rawModelOutput: {
-          provider: "mock-classifier",
-          version: "v1",
-          fallbackReason: error instanceof Error ? error.message : "Unknown OpenAI classification error",
-          input,
-        },
-      };
-    }
-  }
-
   return buildMockClassification(input);
 }
 
@@ -507,15 +562,6 @@ export function getClassifierHealth(): ClassifierHealth {
       activeProvider: "huggingface",
       configuredModel: env.HF_MULTIMODAL_MODEL,
       hasToken: Boolean(env.HF_TOKEN),
-    };
-  }
-
-  if (env.AI_CLASSIFIER_MODE === "openai") {
-    return {
-      mode: env.AI_CLASSIFIER_MODE,
-      activeProvider: "openai",
-      configuredModel: env.OPENAI_MULTIMODAL_MODEL,
-      hasToken: Boolean(env.OPENAI_API_KEY),
     };
   }
 
@@ -537,15 +583,6 @@ export function getClassifierHealth(): ClassifierHealth {
     };
   }
 
-  if (env.OPENAI_API_KEY) {
-    return {
-      mode: env.AI_CLASSIFIER_MODE,
-      activeProvider: "openai",
-      configuredModel: env.OPENAI_MULTIMODAL_MODEL,
-      hasToken: true,
-    };
-  }
-
   return {
     mode: env.AI_CLASSIFIER_MODE,
     activeProvider: "mock",
@@ -559,10 +596,6 @@ export async function probeClassifier(): Promise<ClassifierProbeResult> {
 
   if (health.activeProvider === "huggingface") {
     return probeHuggingFace();
-  }
-
-  if (health.activeProvider === "openai") {
-    return probeOpenAi();
   }
 
   return {

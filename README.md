@@ -27,9 +27,8 @@ Project structure initialized. Database setup now includes Dockerized PostgreSQL
 
 The server supports three classifier modes:
 
-- `AI_CLASSIFIER_MODE=auto` uses Hugging Face when `HF_TOKEN` is present, otherwise OpenAI when `OPENAI_API_KEY` is present, and falls back to a mock classifier otherwise.
+- `AI_CLASSIFIER_MODE=auto` uses Hugging Face when `HF_TOKEN` is present and falls back to a mock classifier otherwise.
 - `AI_CLASSIFIER_MODE=huggingface` requires `HF_TOKEN` and sends uploaded images to the configured Hugging Face multimodal model.
-- `AI_CLASSIFIER_MODE=openai` requires `OPENAI_API_KEY` and sends uploaded images to the configured multimodal model.
 - `AI_CLASSIFIER_MODE=mock` always uses local placeholder metadata generation.
 
 Relevant server environment variables:
@@ -37,10 +36,9 @@ Relevant server environment variables:
 - `HF_TOKEN`
 - `HF_BASE_URL`
 - `HF_MULTIMODAL_MODEL`
-- `OPENAI_API_KEY`
-- `OPENAI_BASE_URL`
-- `OPENAI_MULTIMODAL_MODEL`
 
 Recommended Hugging Face model:
 
-- `HF_MULTIMODAL_MODEL=Qwen/Qwen2.5-VL-7B-Instruct`
+- `HF_MULTIMODAL_MODEL=zai-org/GLM-4.5V:fastest`
+
+Hugging Face also supports policy suffixes like `:fastest`, `:cheapest`, and `:preferred` to let the router choose a provider automatically. `:fastest` picks the fastest available provider for that model.

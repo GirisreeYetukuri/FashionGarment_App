@@ -1,3 +1,5 @@
+import fs from "node:fs";
+
 import { Prisma } from "@prisma/client";
 
 export const imageDetailsInclude = Prisma.validator<Prisma.ImageInclude>()({
@@ -19,8 +21,11 @@ export type ImageWithDetails = Prisma.ImageGetPayload<{
 }>;
 
 export function serializeImage(image: ImageWithDetails) {
+  const imageExists = fs.existsSync(image.imagePath);
+
   return {
     ...image,
+    imageUrl: imageExists ? image.imageUrl : null,
     tags: image.tags.map((entry) => ({
       id: entry.tag.id,
       name: entry.tag.name,

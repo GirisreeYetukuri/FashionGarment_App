@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { ImageRecord } from "../types";
 
 function formatDate(value: string | null) {
@@ -8,25 +10,32 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleDateString();
 }
 
+function formatList(values: string[]) {
+  return values.length > 0 ? values.join(", ") : "Unknown";
+}
+
 export function ImageCard({ image }: { image: ImageRecord }) {
+  const [hasImageError, setHasImageError] = useState(false);
   const classificationMeta = [
     image.aiClassification?.garmentType,
     image.aiClassification?.style,
     image.aiClassification?.material,
   ].filter(Boolean);
+  const imageSrc = image.imageUrl ? `http://localhost:4000${image.imageUrl}` : null;
 
   return (
     <article className="overflow-hidden rounded-3xl border border-black/5 bg-white shadow-panel">
       <div className="aspect-[4/3] bg-sand">
-        {image.imageUrl ? (
+        {imageSrc && !hasImageError ? (
           <img
-            src={`http://localhost:4000${image.imageUrl}`}
+            src={imageSrc}
             alt={image.title ?? image.originalFilename}
             className="h-full w-full object-cover"
+            onError={() => setHasImageError(true)}
           />
         ) : (
-          <div className="flex h-full items-center justify-center text-sm text-ink/50">
-            No preview available
+          <div className="flex h-full items-center justify-center px-4 text-center text-sm text-ink/50">
+            {image.imageUrl ? "Image file is no longer available" : "No preview available"}
           </div>
         )}
       </div>
@@ -67,7 +76,19 @@ export function ImageCard({ image }: { image: ImageRecord }) {
         ) : null}
 
         {image.aiClassification ? (
-          <dl className="grid gap-2 text-xs text-ink/60 sm:grid-cols-2">
+          <dl className="grid gap-3 text-xs text-ink/60 sm:grid-cols-2">
+            <div>
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Garment Type</dt>
+              <dd>{image.aiClassification.garmentType ?? "Unknown"}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Style</dt>
+              <dd>{image.aiClassification.style ?? "Unknown"}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Material</dt>
+              <dd>{image.aiClassification.material ?? "Unknown"}</dd>
+            </div>
             <div>
               <dt className="font-semibold uppercase tracking-wide text-ink/45">Occasion</dt>
               <dd>{image.aiClassification.occasion ?? "Unknown"}</dd>
@@ -81,6 +102,22 @@ export function ImageCard({ image }: { image: ImageRecord }) {
               <dd>{image.aiClassification.pattern ?? "Unknown"}</dd>
             </div>
             <div>
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Consumer</dt>
+              <dd>{image.aiClassification.consumerProfile ?? "Unknown"}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Color Palette</dt>
+              <dd>{formatList(image.aiClassification.colorPalette)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Trend Notes</dt>
+              <dd>{formatList(image.aiClassification.trendNotes)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="font-semibold uppercase tracking-wide text-ink/45">Location Context</dt>
+              <dd>{image.aiClassification.locationContext ?? "Unknown"}</dd>
+            </div>
+            <div>
               <dt className="font-semibold uppercase tracking-wide text-ink/45">Confidence</dt>
               <dd>
                 {image.aiClassification.confidence
@@ -89,6 +126,13 @@ export function ImageCard({ image }: { image: ImageRecord }) {
               </dd>
             </div>
           </dl>
+        ) : null}
+
+        {image.notes ? (
+          <div className="rounded-2xl bg-sand/70 px-4 py-3 text-xs leading-6 text-ink/65">
+            <span className="font-semibold uppercase tracking-wide text-ink/45">User Notes</span>
+            <p className="mt-1">{image.notes}</p>
+          </div>
         ) : null}
 
         <div className="flex flex-wrap gap-2">

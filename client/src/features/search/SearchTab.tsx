@@ -39,6 +39,20 @@ export function SearchTab({
         </label>
 
         <FilterSelect
+          label="Designer"
+          value={searchState.designerName}
+          options={filters?.designerName ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, designerName: value })}
+        />
+
+        <FilterSelect
+          label="Continent"
+          value={searchState.continent}
+          options={filters?.continent ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, continent: value })}
+        />
+
+        <FilterSelect
           label="Garment type"
           value={searchState.garmentType}
           options={filters?.garmentType ?? []}
@@ -53,10 +67,87 @@ export function SearchTab({
         />
 
         <FilterSelect
+          label="City"
+          value={searchState.city}
+          options={filters?.city ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, city: value })}
+        />
+
+        <FilterSelect
           label="Style"
           value={searchState.style}
           options={filters?.style ?? []}
           onChange={(value) => onSearchStateChange({ ...searchState, style: value })}
+        />
+
+        <FilterSelect
+          label="Material"
+          value={searchState.material}
+          options={filters?.material ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, material: value })}
+        />
+
+        <FilterSelect
+          label="Pattern"
+          value={searchState.pattern}
+          options={filters?.pattern ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, pattern: value })}
+        />
+
+        <FilterSelect
+          label="Season"
+          value={searchState.season}
+          options={filters?.season ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, season: value })}
+        />
+
+        <FilterSelect
+          label="Occasion"
+          value={searchState.occasion}
+          options={filters?.occasion ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, occasion: value })}
+        />
+
+        <FilterSelect
+          label="Consumer profile"
+          value={searchState.consumerProfile}
+          options={filters?.consumerProfile ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, consumerProfile: value })}
+        />
+
+        <FilterSelect
+          label="Color palette"
+          value={searchState.colorPalette}
+          options={filters?.colorPalette ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, colorPalette: value })}
+        />
+
+        <FilterSelect
+          label="Trend notes"
+          value={searchState.trendNote}
+          options={filters?.trendNotes ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, trendNote: value })}
+        />
+
+        <FilterSelect
+          label="Year"
+          value={searchState.year}
+          options={(filters?.years ?? []).map(String)}
+          onChange={(value) => onSearchStateChange({ ...searchState, year: value, month: "" })}
+        />
+
+        <FilterSelect
+          label="Month"
+          value={searchState.month}
+          options={(filters?.months ?? []).map(String)}
+          onChange={(value) => onSearchStateChange({ ...searchState, month: value })}
+        />
+
+        <FilterSelect
+          label="User tag"
+          value={searchState.tag}
+          options={filters?.tags ?? []}
+          onChange={(value) => onSearchStateChange({ ...searchState, tag: value })}
         />
 
         <button

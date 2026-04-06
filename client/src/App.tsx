@@ -17,11 +17,14 @@ export function App() {
   const galleryQuery = useQuery({
     queryKey: ["images", "gallery"],
     queryFn: () => fetchImages(),
+    refetchInterval: (query) =>
+      query.state.data?.some((image) => image.classificationStatus === "PENDING") ? 3000 : false,
   });
 
   const filtersQuery = useQuery({
     queryKey: ["filters"],
     queryFn: fetchFilters,
+    refetchInterval: 5000,
   });
 
   const searchQuery = useQuery({
@@ -35,6 +38,8 @@ export function App() {
           return acc;
         }, {}),
       ),
+    refetchInterval: (query) =>
+      query.state.data?.some((image) => image.classificationStatus === "PENDING") ? 3000 : false,
   });
 
   let currentContent;

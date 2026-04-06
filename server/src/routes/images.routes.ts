@@ -42,6 +42,8 @@ const listImagesQuerySchema = z.object({
   season: optionalStringField(),
   occasion: optionalStringField(),
   consumerProfile: optionalStringField(),
+  colorPalette: optionalStringField(),
+  trendNote: optionalStringField(),
   source: z.nativeEnum(ImageSource).optional(),
   year: z.coerce.number().int().optional(),
   month: z.coerce.number().int().min(1).max(12).optional(),
@@ -164,6 +166,28 @@ function buildImageWhere(query: z.infer<typeof listImagesQuerySchema>): Prisma.I
   if (hasClassificationFilter) {
     where.aiClassification = {
       is: classificationFilters,
+    };
+  }
+
+  if (query.colorPalette || query.trendNote) {
+    where.aiClassification = {
+      is: {
+        ...(where.aiClassification && "is" in where.aiClassification ? where.aiClassification.is : {}),
+        ...(query.colorPalette
+          ? {
+              colorPalette: {
+                has: query.colorPalette,
+              },
+            }
+          : {}),
+        ...(query.trendNote
+          ? {
+              trendNotes: {
+                has: query.trendNote,
+              },
+            }
+          : {}),
+      },
     };
   }
 
@@ -293,6 +317,32 @@ async function saveClassificationForImage(
   });
 }
 
+async function classifyAndPersistImage(
+  imageId: string,
+  input: Parameters<typeof classifyImage>[0],
+) {
+  try {
+    const classification = await classifyImage(input);
+
+    await saveClassificationForImage(imageId, {
+      ...classification,
+      status: ClassificationStatus.COMPLETED,
+    });
+  } catch (error) {
+    await prisma.image.update({
+      where: { id: imageId },
+      data: {
+        classificationStatus: ClassificationStatus.FAILED,
+      },
+    });
+
+    console.error("Image classification failed", {
+      imageId,
+      error,
+    });
+  }
+}
+
 async function connectTags(imageId: string, tags: string[]) {
   if (!tags.length) {
     return;
@@ -373,7 +423,7 @@ imagesRouter.post(
     });
 
     await connectTags(image.id, body.tags);
-    const classification = await classifyImage({
+    const classificationInput = {
       imagePath: req.file.path,
       originalFilename: req.file.originalname,
       mimeType: req.file.mimetype,
@@ -383,12 +433,7 @@ imagesRouter.post(
       city: body.city,
       seasonHint: body.seasonHint,
       notes: body.notes,
-    });
-
-    await saveClassificationForImage(image.id, {
-      ...classification,
-      status: ClassificationStatus.COMPLETED,
-    });
+    };
 
     const hydratedImage = await prisma.image.findUniqueOrThrow({
       where: { id: image.id },
@@ -396,6 +441,8 @@ imagesRouter.post(
     });
 
     res.status(201).json({ data: serializeImage(hydratedImage) });
+
+    void classifyAndPersistImage(image.id, classificationInput);
   }),
 );
 

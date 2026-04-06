@@ -10,7 +10,7 @@ export function UploadTab() {
   const mutation = useMutation({
     mutationFn: uploadImage,
     onSuccess: () => {
-      setStatusMessage("Image uploaded successfully.");
+      setStatusMessage("Image uploaded successfully. AI metadata is processing in the background.");
       void queryClient.invalidateQueries({ queryKey: ["images"] });
       void queryClient.invalidateQueries({ queryKey: ["filters"] });
     },
@@ -34,8 +34,8 @@ export function UploadTab() {
         <div>
           <h2 className="text-2xl font-semibold text-ink">Upload inspiration image</h2>
           <p className="mt-2 text-sm leading-6 text-ink/65">
-            Keep this first step lightweight: upload the image, then add a small amount of context for
-            designer, location, and time.
+            Upload the image, then add useful designer and field context so the library is easier to
+            search before and after AI classification.
           </p>
         </div>
 
@@ -49,6 +49,12 @@ export function UploadTab() {
               required
               className="block w-full rounded-2xl border border-dashed border-black/20 bg-sand/60 px-4 py-4 text-sm"
             />
+          </label>
+
+          <label className="space-y-2 text-sm font-medium text-ink">
+            <span>Title</span>
+            <input name="title" className="w-full rounded-2xl border border-black/10 px-4 py-3" />
+            <p className="text-xs font-normal text-ink/50">Optional working title</p>
           </label>
 
           <label className="space-y-2 text-sm font-medium text-ink">
@@ -71,6 +77,15 @@ export function UploadTab() {
           </label>
 
           <label className="space-y-2 text-sm font-medium text-ink">
+            <span>Continent</span>
+            <input
+              name="continent"
+              className="w-full rounded-2xl border border-black/10 px-4 py-3"
+            />
+            <p className="text-xs font-normal text-ink/50">Optional location context</p>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium text-ink">
             <span>Country</span>
             <input
               name="country"
@@ -83,6 +98,37 @@ export function UploadTab() {
             <span>City</span>
             <input name="city" className="w-full rounded-2xl border border-black/10 px-4 py-3" />
             <p className="text-xs font-normal text-ink/50">Optional</p>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium text-ink">
+            <span>Season hint</span>
+            <input
+              name="seasonHint"
+              placeholder="Spring / Resort / Fall"
+              className="w-full rounded-2xl border border-black/10 px-4 py-3"
+            />
+            <p className="text-xs font-normal text-ink/50">Optional manual cue for AI</p>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium text-ink">
+            <span>Tags</span>
+            <input
+              name="tags"
+              placeholder="embroidery, market, layered"
+              className="w-full rounded-2xl border border-black/10 px-4 py-3"
+            />
+            <p className="text-xs font-normal text-ink/50">Comma-separated user tags</p>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium text-ink md:col-span-2">
+            <span>Notes</span>
+            <textarea
+              name="notes"
+              rows={4}
+              placeholder="Add any observations, trend cues, fabric guesses, or inspiration notes."
+              className="w-full rounded-2xl border border-black/10 px-4 py-3"
+            />
+            <p className="text-xs font-normal text-ink/50">Stored separately from AI output</p>
           </label>
         </div>
 
@@ -99,8 +145,9 @@ export function UploadTab() {
         <h3 className="text-lg font-semibold text-ink">What this tab supports</h3>
         <ul className="mt-4 space-y-3 text-sm leading-6 text-ink/70">
           <li>Manual upload of garment inspiration imagery.</li>
-          <li>Optional context for designer, city, country, and capture date.</li>
-          <li>AI and later annotations can carry the richer metadata burden.</li>
+          <li>Optional title, designer, time, and location context.</li>
+          <li>User-entered tags and notes alongside AI-generated metadata.</li>
+          <li>Background AI classification after the image is saved.</li>
         </ul>
         {statusMessage ? (
           <p className="mt-6 rounded-2xl bg-moss/10 px-4 py-3 text-sm font-medium text-moss">
