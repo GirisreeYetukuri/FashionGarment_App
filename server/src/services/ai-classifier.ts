@@ -193,6 +193,25 @@ function uniqueStrings(values: Array<string | null | undefined>) {
   return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
+function normalizeLabel(value?: string | null) {
+  return value?.trim() ?? null;
+}
+
+function firstMatchingLabel(
+  text: string,
+  dictionary: Array<{ match: RegExp; value: string }>,
+) {
+  const normalized = text.toLowerCase();
+
+  for (const entry of dictionary) {
+    if (entry.match.test(normalized)) {
+      return entry.value;
+    }
+  }
+
+  return null;
+}
+
 function inferGarmentTypeFromText(text?: string | null) {
   if (!text) {
     return null;
@@ -227,6 +246,39 @@ function inferStyleFromText(text?: string | null) {
   return "Contemporary";
 }
 
+function inferMaterialFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  return firstMatchingLabel(text, [
+    { match: /\bdenim\b|\bjean\b/, value: "Denim" },
+    { match: /\bcotton\b/, value: "Cotton" },
+    { match: /\blinen\b/, value: "Linen" },
+    { match: /\bknit\b|\bwool\b/, value: "Wool Knit" },
+    { match: /\bsatin\b|\bsilk\b/, value: "Satin/Silk" },
+    { match: /\bleather\b|\bfaux leather\b/, value: "Leather" },
+    { match: /\bmesh\b/, value: "Mesh" },
+    { match: /\bjersey\b/, value: "Jersey" },
+  ]);
+}
+
+function inferPatternFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  return firstMatchingLabel(text, [
+    { match: /\bstriped?\b/, value: "Striped" },
+    { match: /\bfloral\b/, value: "Floral" },
+    { match: /\bembroider(ed|y)\b/, value: "Embroidered" },
+    { match: /\bcheck(ed)?\b|\bplaid\b/, value: "Checked" },
+    { match: /\bsolid\b|\bplain\b/, value: "Solid" },
+    { match: /\bgraphic\b|\bprint\b/, value: "Graphic Print" },
+    { match: /\btexture(d)?\b|\btextured\b/, value: "Textured" },
+  ]);
+}
+
 function inferOccasionFromText(text?: string | null) {
   if (!text) {
     return null;
@@ -257,6 +309,68 @@ function inferSeasonFromContext(text?: string | null, seasonHint?: string | null
   if (normalized.includes("sleeveless") || normalized.includes("dress")) return "Spring/Summer";
 
   return null;
+}
+
+function inferConsumerProfileFromText(text?: string | null) {
+  if (!text) {
+    return null;
+  }
+
+  return firstMatchingLabel(text, [
+    { match: /\bmenswear\b|\bmen'?s\b/, value: "Men" },
+    { match: /\bwomenswear\b|\bwomen'?s\b/, value: "Women" },
+    { match: /\bkid(s|swear)?\b|\bchildren\b/, value: "Kids" },
+    { match: /\bunisex\b/, value: "Unisex" },
+  ]);
+}
+
+function inferColorPaletteFromText(text?: string | null) {
+  if (!text) {
+    return [];
+  }
+
+  const colors = [
+    "Black",
+    "White",
+    "Red",
+    "Blue",
+    "Green",
+    "Yellow",
+    "Orange",
+    "Pink",
+    "Purple",
+    "Brown",
+    "Beige",
+    "Cream",
+    "Gray",
+    "Olive",
+    "Gold",
+    "Silver",
+  ];
+
+  return colors.filter((color) => new RegExp(`\\b${color.toLowerCase()}\\b`, "i").test(text));
+}
+
+function inferTrendNotesFromText(text?: string | null) {
+  if (!text) {
+    return [];
+  }
+
+  const mappings = [
+    { match: /\bartisan\b|\bhandcrafted\b/, value: "Artisan influence" },
+    { match: /\blayered\b/, value: "Layered styling" },
+    { match: /\bstreet\b/, value: "Streetwear direction" },
+    { match: /\bminimal\b|\bclean lines\b/, value: "Minimal styling" },
+    { match: /\bromantic\b|\bfloral\b/, value: "Romantic detailing" },
+    { match: /\butility\b|\bcargo\b/, value: "Utility influence" },
+    { match: /\btailored\b/, value: "Tailored silhouette" },
+  ];
+
+  return uniqueStrings(
+    mappings
+      .filter((mapping) => mapping.match.test(text.toLowerCase()))
+      .map((mapping) => mapping.value),
+  );
 }
 
 function coerceParsedClassification(
@@ -298,38 +412,59 @@ function coerceParsedClassification(
     typeof payload.description === "string"
       ? payload.description
       : "Fashion inspiration image with visible garment details.";
+  const descriptiveText = [
+    description,
+    ...garmentDetails.flatMap((item) => [
+      typeof item.type === "string" ? item.type : null,
+      typeof item.color === "string" ? item.color : null,
+      typeof item.pattern === "string" ? item.pattern : null,
+      typeof item.styleNotes === "string" ? item.styleNotes : null,
+    ]),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return classificationSchema.parse({
     description,
     garmentType:
       typeof payload.garmentType === "string"
-        ? payload.garmentType
-        : garmentTypes[0] ?? inferGarmentTypeFromText(description),
+        ? normalizeLabel(payload.garmentType)
+        : garmentTypes[0] ?? inferGarmentTypeFromText(descriptiveText),
     style:
       typeof payload.style === "string"
-        ? payload.style
+        ? normalizeLabel(payload.style)
         : inferStyleFromText(`${description} ${styleNotes.join(" ")}`),
-    material: typeof payload.material === "string" ? payload.material : null,
-    colorPalette: Array.isArray(payload.colorPalette) ? payload.colorPalette : colors,
+    material:
+      typeof payload.material === "string"
+        ? normalizeLabel(payload.material)
+        : inferMaterialFromText(descriptiveText),
+    colorPalette:
+      Array.isArray(payload.colorPalette) && payload.colorPalette.length > 0
+        ? uniqueStrings(payload.colorPalette.map((item) => (typeof item === "string" ? item : null)))
+        : uniqueStrings([...colors, ...inferColorPaletteFromText(descriptiveText)]),
     pattern:
-      typeof payload.pattern === "string" ? payload.pattern : patterns[0] ?? null,
+      typeof payload.pattern === "string"
+        ? normalizeLabel(payload.pattern)
+        : patterns[0] ?? inferPatternFromText(descriptiveText),
     season:
       typeof payload.season === "string"
-        ? payload.season
+        ? normalizeLabel(payload.season)
         : inferSeasonFromContext(description, context?.seasonHint),
     occasion:
       typeof payload.occasion === "string"
-        ? payload.occasion
-        : inferOccasionFromText(description),
+        ? normalizeLabel(payload.occasion)
+        : inferOccasionFromText(descriptiveText),
     consumerProfile:
-      typeof payload.consumerProfile === "string" ? payload.consumerProfile : null,
+      typeof payload.consumerProfile === "string"
+        ? normalizeLabel(payload.consumerProfile)
+        : inferConsumerProfileFromText(descriptiveText),
     trendNotes:
       Array.isArray(payload.trendNotes) && payload.trendNotes.every((item) => typeof item === "string")
-        ? payload.trendNotes
-        : styleNotes,
+        ? uniqueStrings(payload.trendNotes)
+        : uniqueStrings([...styleNotes, ...inferTrendNotesFromText(descriptiveText)]),
     locationContext:
       typeof payload.locationContext === "string"
-        ? payload.locationContext
+        ? normalizeLabel(payload.locationContext)
         : uniqueStrings([context?.city, context?.country, context?.continent]).join(", ") || null,
     confidence: typeof payload.confidence === "number" ? payload.confidence : 0.7,
   });
@@ -372,6 +507,8 @@ function buildPrompt(input: ImageClassificationInput) {
     "Keep description to 1-3 sentences focused on visible garment details and styling cues.",
     "Use null when a value cannot be inferred from the image and provided context.",
     "Confidence must reflect overall confidence in the structured metadata.",
+    "Prefer normalized values for structured fields.",
+    "Examples: garmentType=Dress, Shirt, Top, Jacket, Trousers, Skirt; material=Cotton, Denim, Linen, Mesh, Leather; pattern=Striped, Floral, Solid, Embroidered, Checked, Graphic Print; occasion=Casual, Evening, Formal, Sport; consumerProfile=Women, Men, Kids, Unisex.",
     `Known context: ${JSON.stringify({
       originalFilename: input.originalFilename,
       designerName: input.designerName ?? null,

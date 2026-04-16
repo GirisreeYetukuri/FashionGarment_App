@@ -79,4 +79,23 @@ describe("parseClassificationPayload", () => {
       }),
     );
   });
+
+  it("infers additional metadata fields from descriptive text when explicit fields are missing", () => {
+    const result = parseClassificationPayload({
+      description:
+        "A women's layered street look with a black mesh top, olive cargo pants, and artisan embroidered details for a casual market edit.",
+      confidence: 0.81,
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        style: "Layered",
+        material: "Mesh",
+        occasion: "Casual",
+        consumerProfile: "Women",
+        trendNotes: expect.arrayContaining(["Artisan influence", "Layered styling", "Utility influence"]),
+        colorPalette: expect.arrayContaining(["Black", "Olive"]),
+      }),
+    );
+  });
 });
